@@ -223,6 +223,151 @@ code {
   border-bottom: 1px solid #ddd;
   overflow-wrap: anywhere;
 }
+.chat {
+  margin-top: 24px;
+}
+.chat-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+.chat-title p {
+  margin: 4px 0 18px;
+  font-size: 13px;
+}
+.cipher-badge {
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 6px 10px;
+  color: #75e1bd;
+  background: #17352f;
+  font-size: 12px;
+}
+.messages {
+  min-height: 210px;
+  max-height: 360px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px;
+}
+.message {
+  max-width: 84%;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.message small {
+  display: block;
+  margin-bottom: 4px;
+}
+.message.client {
+  align-self: flex-end;
+  background: #1d4b42;
+}
+.message.server {
+  align-self: flex-start;
+  background: #202e46;
+}
+.chat-form {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.chat-form input {
+  margin: 0;
+}
+.server-console {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.server-console h2 {
+  margin-top: 8px;
+}
+.server-chat {
+  margin-top: 24px;
+}
+.server-chat-layout {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 16px;
+}
+.chat-peers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+button.peer {
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  background: #0d1626;
+  color: #b5c8e5;
+}
+button.peer.active {
+  background: #1d4b42;
+  color: #e6edf7;
+}
+.server-console p {
+  max-width: 620px;
+  margin-bottom: 0;
+}
+.server-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.server-metrics div {
+  min-width: 130px;
+  padding: 12px;
+  background: #0d1626;
+  border-radius: 10px;
+}
+.server-metrics small,
+.server-metrics strong {
+  display: block;
+}
+.server-metrics strong {
+  margin-top: 5px;
+  color: #dbe6f7;
+}
+.server-metrics .metric-online {
+  color: #75e1bd;
+}
+.server-metrics .metric-offline {
+  color: #f4be75;
+}
+@media (max-width: 520px) {
+  .chat-title,
+  .chat-form {
+    flex-direction: column;
+  }
+  .chat-form button {
+    width: 100%;
+  }
+  .cipher-badge {
+    white-space: normal;
+  }
+  .server-console {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .server-chat-layout {
+    grid-template-columns: 1fr;
+  }
+  .chat-peers {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  button.peer {
+    width: auto;
+    white-space: nowrap;
+  }
+}
 .auth-journal p,
 .challenge-value {
   overflow-wrap: anywhere;

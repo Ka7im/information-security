@@ -52,6 +52,9 @@ export class DhSession {
     this.pending = undefined;
     this.key = undefined;
   }
+  sessionKey() {
+    return this.key;
+  }
   async init(payload: unknown, serverKey: RsaPublicKey & { d: string }) {
     this.clear();
     const generation = this.generation;

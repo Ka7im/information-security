@@ -5,6 +5,23 @@ const login = z.string().trim().min(1).max(64);
 export const emptyPayload = z.object({}).strict();
 export const challengePayload = z.object({ login }).strict();
 export const proofPayload = z.object({ proof: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+export const cipherPacketPayload = z
+  .object({
+    iv: z
+      .string()
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+      .min(16)
+      .max(32),
+    ciphertext: z
+      .string()
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+      .min(24)
+      .max(8192),
+  })
+  .strict();
+export const chatReplyPayload = z
+  .object({ clientId: z.string().uuid(), text: z.string().trim().min(1).max(2000) })
+  .strict();
 export const createUserPayload = z
   .object({
     login,

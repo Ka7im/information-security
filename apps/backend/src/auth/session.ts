@@ -1,7 +1,14 @@
 import type pg from 'pg';
 import { DhSession } from './dh.js';
 import { RequestError } from '../protocol/errors.js';
-import { challengePayload, proofPayload, emptyPayload } from '../protocol/schemas.js';
+import {
+  challengePayload,
+  proofPayload,
+  emptyPayload,
+  cipherPacketPayload,
+} from '../protocol/schemas.js';
+import { decryptPacket, encryptPacket } from '../chat/crypto.js';
+import type { ChatPeer } from '@app/shared';
 import { findUserById } from '../users/repository.js';
 import { toProfile } from '../users/model.js';
 import { getChallenge } from './challenge-repository.js';
@@ -22,7 +29,9 @@ interface IssuedChallenge {
 export class AuthSession {
   private dh: DhSession;
   private userId?: string;
+  private loginName?: string;
   private challenge?: IssuedChallenge;
+  private incomingChat?: string;
 
   constructor(
     private pool: pg.Pool,
@@ -38,7 +47,9 @@ export class AuthSession {
   clear() {
     this.dh.clear();
     this.userId = undefined;
+    this.loginName = undefined;
     this.challenge = undefined;
+    this.incomingChat = undefined;
   }
 
   async handle(type: string, payload: unknown) {
@@ -64,6 +75,21 @@ export class AuthSession {
         emptyPayload.parse(payload);
         this.clear();
         return null;
+      case 'chat.send': {
+        if (!this.userId) throw new RequestError('UNAUTHORIZED', 'Войдите в систему.');
+        const key = this.dh.sessionKey();
+        if (!key)
+          throw new RequestError('DH_REQUIRED', 'Сначала завершите обмен сессионным ключом.');
+        const { iv, ciphertext } = cipherPacketPayload.parse(payload);
+        const message = decryptPacket({ iv, ciphertext }, key);
+        if (!message.trim() || message.length > 2000)
+          throw new RequestError(
+            'INVALID_REQUEST',
+            'Сообщение должно содержать от 1 до 2000 символов.',
+          );
+        this.incomingChat = message;
+        return null;
+      }
       default:
         throw new RequestError('FORBIDDEN', 'Операция недоступна.');
     }
@@ -184,7 +210,25 @@ export class AuthSession {
       );
     this.challenge = undefined;
     if (this.isConnected()) this.userId = row.id;
+    this.loginName = row.login;
     return toProfile(row);
+  }
+
+  chatPeer(clientId: string): ChatPeer | undefined {
+    if (!this.userId || !this.loginName || !this.dh.sessionKey()) return undefined;
+    return { clientId, login: this.loginName };
+  }
+
+  takeIncomingChat() {
+    const message = this.incomingChat;
+    this.incomingChat = undefined;
+    return message;
+  }
+
+  encryptChatReply(text: string) {
+    const key = this.dh.sessionKey();
+    if (!key) throw new RequestError('DH_REQUIRED', 'Сессионный ключ больше не доступен.');
+    return encryptPacket(text, key);
   }
 
   private async currentProfile(payload: unknown) {

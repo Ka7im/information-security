@@ -32,6 +32,15 @@ export interface AuthLog {
   step: number;
   message: string;
 }
+/** AES-GCM packet. The IV is unique for every encrypted message. */
+export interface CipherPacket {
+  iv: string;
+  ciphertext: string;
+}
+export interface ChatPeer {
+  clientId: string;
+  login: string;
+}
 export interface Operations {
   'dh.init': { input: { clientKey: RsaPublicKey }; output: DhOffer };
   'dh.complete': {
@@ -48,6 +57,9 @@ export interface Operations {
   'auth.login': { input: { proof: string }; output: Profile };
   'auth.me': { input: Record<string, never>; output: Profile };
   'auth.logout': { input: Record<string, never>; output: null };
+  'chat.send': { input: CipherPacket; output: null };
+  'chat.peers': { input: Record<string, never>; output: ChatPeer[] };
+  'chat.reply': { input: { clientId: string; text: string }; output: null };
 }
 export type Operation = keyof Operations;
 export type Request = {
@@ -57,4 +69,8 @@ export type Response =
   | { id: string; ok: true; data: unknown }
   | { id: string; ok: false; error: { code: string; message: string } };
 export type ServerMessage =
-  Response | { type: 'users.changed' } | { type: 'auth.log'; entry: AuthLog };
+  | Response
+  | { type: 'users.changed' }
+  | { type: 'auth.log'; entry: AuthLog }
+  | { type: 'chat.received'; peer: ChatPeer; text: string }
+  | { type: 'chat.deliver'; packet: CipherPacket };

@@ -6,7 +6,7 @@ export const config = {
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
   databaseUrl:
     process.env.DATABASE_URL ??
-    'postgresql://security:local_security_password@127.0.0.1:55432/security',
+    'postgresql://security:local_security_password@127.0.0.1:55832/security',
   port: Number(process.env.PORT ?? 3000),
   origins: (
     process.env.ALLOWED_ORIGINS ??

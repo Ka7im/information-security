@@ -4,8 +4,19 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Profile, Challenge } from '@app/shared';
 import { useConnection } from '@app/ui/connection';
 import { createClientProof } from '../crypto';
+import { decryptMessage, encryptMessage } from '../chat-crypto';
 export function useAuth() {
-  const { connection, connected, logs, appendLog, clearLogs } = useConnection('/ws/client');
+  const { connection, connected, logs, appendLog, clearLogs } = useConnection(
+    '/ws/client',
+    (event) => {
+      if (!('type' in event) || event.type !== 'chat.deliver' || !sessionKey) return;
+      void decryptMessage(event.packet, sessionKey)
+        .then((text) =>
+          setMessages((current) => [...current, { id: crypto.randomUUID(), side: 'server', text }]),
+        )
+        .catch(() => setError('Не удалось расшифровать сообщение от сервера.'));
+    },
+  );
   const [challenge, setChallenge] = useState<Challenge>();
   const attempt = useRef('');
   // Изменение поколения отменяет применение результатов к уже сброшенной форме.
@@ -19,6 +30,9 @@ export function useAuth() {
   const [telegramCode, setTelegramCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [messages, setMessages] = useState<
+    { id: string; side: 'client' | 'server'; text: string }[]
+  >([]);
   useEffect(() => {
     if (!connected) {
       clientRsa.current = undefined;
@@ -29,6 +43,7 @@ export function useAuth() {
       setPassword('');
       setTelegramCode('');
       setChallenge(undefined);
+      setMessages([]);
       generation.current++;
     }
   }, [connected]);
@@ -177,6 +192,7 @@ export function useAuth() {
       clientRsa.current = undefined;
       setSessionKey('');
       setDhStatus('');
+      setMessages([]);
       await connection.current!.request('auth.logout', {});
       setProfile(undefined);
     } catch (e) {
@@ -191,6 +207,25 @@ export function useAuth() {
     setPassword('');
     setTelegramCode('');
     setError('');
+  }
+  async function sendMessage(text: string) {
+    if (!sessionKey) throw new Error('Сессионный ключ ещё не создан.');
+    const message = text.trim();
+    if (!message) return;
+    setBusy(true);
+    setError('');
+    try {
+      const encrypted = await encryptMessage(message, sessionKey);
+      await connection.current!.request('chat.send', encrypted);
+      setMessages((current) => [
+        ...current,
+        { id: crypto.randomUUID(), side: 'client', text: message },
+      ]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   return {
     exchange,
@@ -213,6 +248,8 @@ export function useAuth() {
     submit,
     logout,
     changeLogin,
+    messages,
+    sendMessage,
   };
 }
 export type AuthController = ReturnType<typeof useAuth>;

@@ -2,6 +2,8 @@ import { AuthJournal } from '@app/ui/AuthJournal';
 import { useUserManagement } from './hooks/useUserManagement';
 import { CreateUserForm } from './components/CreateUserForm';
 import { UserList } from './components/UserList';
+import { ServerConsole } from './components/ServerConsole';
+import { ServerChat } from './components/ServerChat';
 export default function App() {
   const management = useUserManagement();
   const { connected, users, loading, logs, clearLogs } = management;
@@ -17,10 +19,12 @@ export default function App() {
           ● {connected ? 'Сервер подключён' : 'Переподключение…'}
         </span>
       </header>
+      <ServerConsole connected={connected} users={users.length} />
       <div className="grid">
         <CreateUserForm {...management} />
         <UserList users={users} loading={loading} />
       </div>
+      <ServerChat messages={management.messages} disabled={!connected} onReply={management.reply} />
       <AuthJournal logs={logs} onClear={clearLogs} />
     </main>
   );

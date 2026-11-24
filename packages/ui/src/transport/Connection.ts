@@ -16,6 +16,7 @@ export class Connection {
     private status: (connected: boolean) => void,
     private changed: () => void,
     private logged: (entry: AuthLog) => void = () => {},
+    private event: (message: ServerMessage) => void = () => {},
   ) {
     this.connect();
   }
@@ -29,7 +30,8 @@ export class Connection {
       const message = JSON.parse(event.data) as ServerMessage;
       if ('type' in message) {
         if (message.type === 'users.changed') this.changed();
-        else this.logged(message.entry);
+        else if (message.type === 'auth.log') this.logged(message.entry);
+        this.event(message);
         return;
       }
       const item = this.pending.get(message.id);

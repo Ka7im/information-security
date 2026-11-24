@@ -1,8 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { User, RsaParameters } from '@app/shared';
+import type { ChatPeer, RsaParameters, User } from '@app/shared';
 import { useConnection } from '@app/ui/connection';
 export function useUserManagement() {
-  const { connection, connected, revision, logs, clearLogs } = useConnection('/ws/admin');
+  const [messages, setMessages] = useState<
+    { peer: ChatPeer; side: 'client' | 'server'; text: string; id: string }[]
+  >([]);
+  const { connection, connected, revision, logs, clearLogs } = useConnection(
+    '/ws/admin',
+    (event) => {
+      if (!('type' in event) || event.type !== 'chat.received') return;
+      setMessages((current) => [
+        ...current,
+        { id: crypto.randomUUID(), peer: event.peer, side: 'client', text: event.text },
+      ]);
+    },
+  );
   const [users, setUsers] = useState<User[]>([]);
   const [rsa, setRsa] = useState<RsaParameters>();
   const [login, setLogin] = useState('');
@@ -70,6 +82,13 @@ export function useUserManagement() {
       setBusy(false);
     }
   }
+  async function reply(peer: ChatPeer, text: string) {
+    await connection.current!.request('chat.reply', { clientId: peer.clientId, text });
+    setMessages((current) => [
+      ...current,
+      { id: crypto.randomUUID(), peer, side: 'server', text },
+    ]);
+  }
   return {
     connected,
     logs,
@@ -88,6 +107,8 @@ export function useUserManagement() {
     success,
     generate,
     submit,
+    messages,
+    reply,
   };
 }
 export type UserManagementController = ReturnType<typeof useUserManagement>;

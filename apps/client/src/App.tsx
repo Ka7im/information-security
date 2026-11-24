@@ -2,6 +2,7 @@ import { AuthJournal } from '@app/ui/AuthJournal';
 import { useAuth } from './hooks/useAuth';
 import { LoginForm } from './components/LoginForm';
 import { ProfileCard } from './components/ProfileCard';
+import { Chat } from './components/Chat';
 export default function App() {
   const auth = useAuth();
   const { profile, connected, busy, error, logs, clearLogs } = auth;
@@ -47,6 +48,9 @@ export default function App() {
             Повторить обмен DH
           </button>
         </section>
+      )}
+      {profile && auth.sessionKey && (
+        <Chat messages={auth.messages} disabled={busy || !connected} onSend={auth.sendMessage} />
       )}
       <AuthJournal logs={logs} onClear={clearLogs} />
     </main>
