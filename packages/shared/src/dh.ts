@@ -62,7 +62,7 @@ export async function verifyText(value: string, signed: SignedHash, key: RsaPubl
     return (
       hash === signed.hash &&
       signature < BigInt(key.n) &&
-      modPow(signature, BigInt(key.e), BigInt(key.n)) === BigInt('0x' + hash)
+      modPow(signature, BigInt(key.e), BigInt(key.n)) === BigInt('0x' + hash) // подпись h возводится в степень e (открытый ключ сервера)
     );
   } catch {
     return false;

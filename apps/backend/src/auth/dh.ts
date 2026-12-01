@@ -46,7 +46,7 @@ export class DhSession {
   constructor(
     private log: AuthLogger,
     private prime = dhPrime,
-  ) {}
+  ) { }
   clear() {
     this.generation++;
     this.pending = undefined;
@@ -73,7 +73,7 @@ export class DhSession {
       p: String(p),
       serverKey: { n: serverKey.n, e: serverKey.e },
     };
-    const signed = await signText(offerText(offer), serverKey);
+    const signed = await signText(offerText(offer), serverKey); // хеш H2 и подпись h
     if (generation !== this.generation) throw new RequestError('DH_CANCELLED', 'Обмен отменён.');
     this.pending = { exchangeId: offer.exchangeId, a, p, clientKey };
     this.log(
