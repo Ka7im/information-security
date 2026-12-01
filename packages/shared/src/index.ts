@@ -1,5 +1,7 @@
 import type { DhOffer, RsaPublicKey, SignedHash } from './dh.js';
 export * from './dh.js';
+export * from './voting.js';
+import type { VotingDetail, VotingSummary } from './voting.js';
 export interface Profile {
   id: string;
   login: string;
@@ -41,7 +43,26 @@ export interface ChatPeer {
   clientId: string;
   login: string;
 }
+export interface ChatMessage {
+  id: string;
+  peer: ChatPeer;
+  side: 'client' | 'server';
+  text: string;
+  createdAt: string;
+}
 export interface Operations {
+  'chat.history': {
+    input: Record<string, never>;
+    output: (Omit<ChatMessage, 'text'> & { packet: CipherPacket })[];
+  };
+  'chat.adminHistory': { input: Record<string, never>; output: ChatMessage[] };
+  'voting.list': { input: Record<string, never>; output: VotingSummary[] };
+  'voting.get': { input: { electionId: string }; output: VotingDetail };
+  'voting.create': { input: { title: string }; output: { id: string } };
+  'voting.open': { input: { electionId: string }; output: null };
+  'voting.close': { input: { electionId: string }; output: null };
+  'voting.tally': { input: { electionId: string }; output: null };
+  'voting.cast': { input: { electionId: string; f: string }; output: { f: string } };
   'dh.init': { input: { clientKey: RsaPublicKey }; output: DhOffer };
   'dh.complete': {
     input: SignedHash & { exchangeId: string; B: string };
@@ -57,7 +78,7 @@ export interface Operations {
   'auth.login': { input: { proof: string }; output: Profile };
   'auth.me': { input: Record<string, never>; output: Profile };
   'auth.logout': { input: Record<string, never>; output: null };
-  'chat.send': { input: CipherPacket; output: null };
+  'chat.send': { input: CipherPacket; output: { id: string } };
   'chat.peers': { input: Record<string, never>; output: ChatPeer[] };
   'chat.reply': { input: { clientId: string; text: string }; output: null };
 }
@@ -70,7 +91,9 @@ export type Response =
   | { id: string; ok: false; error: { code: string; message: string } };
 export type ServerMessage =
   | Response
+  | { type: 'voting.changed' }
   | { type: 'users.changed' }
+  | { type: 'chat.changed' }
   | { type: 'auth.log'; entry: AuthLog }
   | { type: 'chat.received'; peer: ChatPeer; text: string }
-  | { type: 'chat.deliver'; packet: CipherPacket };
+  | { type: 'chat.deliver'; id: string; packet: CipherPacket };

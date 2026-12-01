@@ -5,16 +5,7 @@ export function useUserManagement() {
   const [messages, setMessages] = useState<
     { peer: ChatPeer; side: 'client' | 'server'; text: string; id: string }[]
   >([]);
-  const { connection, connected, revision, logs, clearLogs } = useConnection(
-    '/ws/admin',
-    (event) => {
-      if (!('type' in event) || event.type !== 'chat.received') return;
-      setMessages((current) => [
-        ...current,
-        { id: crypto.randomUUID(), peer: event.peer, side: 'client', text: event.text },
-      ]);
-    },
-  );
+  const { connection, connected, revision, logs, clearLogs } = useConnection('/ws/admin');
   const [users, setUsers] = useState<User[]>([]);
   const [rsa, setRsa] = useState<RsaParameters>();
   const [login, setLogin] = useState('');
@@ -34,8 +25,11 @@ export function useUserManagement() {
     setLoading(true);
     connection
       .current!.request('users.list', {})
-      .then((data) => {
-        if (active) setUsers(data);
+      .then(async (data) => {
+        if (!active) return;
+        setUsers(data);
+        const history = await connection.current!.request('chat.adminHistory', {});
+        if (active) setMessages(history);
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -84,12 +78,10 @@ export function useUserManagement() {
   }
   async function reply(peer: ChatPeer, text: string) {
     await connection.current!.request('chat.reply', { clientId: peer.clientId, text });
-    setMessages((current) => [
-      ...current,
-      { id: crypto.randomUUID(), peer, side: 'server', text },
-    ]);
   }
   return {
+    connection,
+    revision,
     connected,
     logs,
     clearLogs,

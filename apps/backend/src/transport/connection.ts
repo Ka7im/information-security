@@ -5,8 +5,10 @@ import { AuthSession } from '../auth/session.js';
 import { createAuthJournal } from '../auth/journal.js';
 import { AdminSession } from '../users/admin-session.js';
 import { RequestError, toResponseError } from '../protocol/errors.js';
-import { chatReplyPayload, parseRequest } from '../protocol/schemas.js';
+import { chatReplyPayload, emptyPayload, parseRequest } from '../protocol/schemas.js';
 import type { TelegramSender } from '../telegram/bot.js';
+import { chatHistory } from '../chat/repository.js';
+import { handleVoting } from '../voting/service.js';
 
 export function send(socket: WebSocket, message: ServerMessage) {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -20,11 +22,12 @@ interface ConnectionOptions {
   telegram: TelegramSender;
   telegramAuthEnabled: boolean;
   broadcastToAdmins: (message: ServerMessage) => void;
+  votingChanged: () => void;
   clientId?: string;
-  registerClient: (peer: ChatPeer, reply: (text: string) => void) => void;
+  registerClient: (peer: ChatPeer, reply: (text: string) => Promise<void>) => void;
   unregisterClient: (clientId: string) => void;
   peers: () => ChatPeer[];
-  replyToClient: (clientId: string, text: string) => boolean;
+  replyToClient: (clientId: string, text: string) => Promise<boolean>;
 }
 
 export function attachConnection({
@@ -35,6 +38,7 @@ export function attachConnection({
   telegram,
   telegramAuthEnabled,
   broadcastToAdmins,
+  votingChanged,
   clientId,
   registerClient,
   unregisterClient,
@@ -72,10 +76,21 @@ export function attachConnection({
         !admin && ['auth.challenge', 'auth.login', 'dh.init', 'dh.complete'].includes(request.type);
       if (request.type === 'auth.challenge') journal.startAttempt(id);
       let data: unknown;
-      if (admin && request.type === 'chat.peers') data = peers();
+      if (request.type.startsWith('voting.')) {
+        data = await handleVoting(
+          pool,
+          request.type,
+          request.payload,
+          admin,
+          session instanceof AuthSession ? session.votingUserId() : undefined,
+        );
+      } else if (admin && request.type === 'chat.adminHistory') {
+        emptyPayload.parse(request.payload);
+        data = await chatHistory(pool);
+      } else if (admin && request.type === 'chat.peers') data = peers();
       else if (admin && request.type === 'chat.reply') {
         const { clientId: target, text } = chatReplyPayload.parse(request.payload);
-        if (!replyToClient(target, text))
+        if (!(await replyToClient(target, text)))
           throw new RequestError(
             'CLIENT_OFFLINE',
             'Клиент отключился или ещё не создал сессионный ключ.',
@@ -83,14 +98,25 @@ export function attachConnection({
         data = null;
       } else data = await session.handle(request.type, request.payload);
       send(socket, { id, ok: true, data });
+      if (['chat.send', 'chat.reply'].includes(request.type))
+        broadcastToAdmins({ type: 'chat.changed' });
+      if (
+        !admin &&
+        clientId &&
+        ['auth.logout', 'auth.challenge', 'auth.login', 'dh.init'].includes(request.type)
+      )
+        unregisterClient(clientId);
+      if (
+        request.type.startsWith('voting.') &&
+        !['voting.list', 'voting.get'].includes(request.type)
+      )
+        votingChanged();
       if (!admin && request.type === 'dh.complete' && clientId) {
         const peer = (session as AuthSession).chatPeer(clientId);
         if (peer)
-          registerClient(peer, (text) => {
-            send(socket, {
-              type: 'chat.deliver',
-              packet: (session as AuthSession).encryptChatReply(text),
-            });
+          registerClient(peer, async (text) => {
+            const reply = await (session as AuthSession).saveChatReply(text);
+            send(socket, { type: 'chat.deliver', ...reply });
           });
       }
       if (!admin && request.type === 'chat.send' && clientId) {

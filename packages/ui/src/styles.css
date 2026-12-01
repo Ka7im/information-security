@@ -372,3 +372,37 @@ button.peer.active {
 .challenge-value {
   overflow-wrap: anywhere;
 }
+.voting p,
+.voting td {
+  overflow-wrap: anywhere;
+}
+.voting table {
+  table-layout: fixed;
+  width: 100%;
+}
+.voting th:first-child {
+  width: 25%;
+}
+.voting select {
+  width: 100%;
+  padding: 0.7rem;
+  margin: 0.5rem 0 1rem;
+}
+.voting details,
+.voting-ballot {
+  margin: 1rem 0;
+}
+.voting fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 1rem 0;
+}
+.voting fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.voting input[type='radio'] {
+  width: auto;
+}

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./Voting": "./src/Voting.tsx",
     "./AuthJournal": "./src/AuthJournal.tsx",
     "./connection": "./src/connection.ts",
     "./styles.css": "./src/styles.css"

@@ -3,6 +3,7 @@ import { useAuth } from './hooks/useAuth';
 import { LoginForm } from './components/LoginForm';
 import { ProfileCard } from './components/ProfileCard';
 import { Chat } from './components/Chat';
+import { Voting } from '@app/ui/Voting';
 export default function App() {
   const auth = useAuth();
   const { profile, connected, busy, error, logs, clearLogs } = auth;
@@ -52,6 +53,14 @@ export default function App() {
       {profile && auth.sessionKey && (
         <Chat messages={auth.messages} disabled={busy || !connected} onSend={auth.sendMessage} />
       )}
+      <Voting
+        key={profile?.id ?? 'public'}
+        connection={auth.connection}
+        connected={connected}
+        revision={auth.revision}
+        profile={profile}
+        busy={busy}
+      />
       <AuthJournal logs={logs} onClear={clearLogs} />
     </main>
   );

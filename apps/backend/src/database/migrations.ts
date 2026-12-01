@@ -41,6 +41,39 @@ export async function migrate(pool: pg.Pool): Promise<void> {
         )`);
       await client.query('INSERT INTO schema_migrations(version) VALUES (3)');
     }
+    const votingMigration = await client.query(
+      'SELECT version FROM schema_migrations WHERE version = 4',
+    );
+    if (!votingMigration.rowCount) {
+      await client.query(`CREATE TABLE elections (
+        id uuid PRIMARY KEY, title text NOT NULL,
+        state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','open','closed','tallied')),
+        n text NOT NULL, e text NOT NULL, d text NOT NULL,
+        result jsonb, created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE ballots (
+        election_id uuid NOT NULL REFERENCES elections(id),
+        user_id uuid NOT NULL REFERENCES users(id),
+        login text NOT NULL, f text NOT NULL,
+        PRIMARY KEY (election_id, user_id)
+      );
+      INSERT INTO schema_migrations(version) VALUES (4)`);
+    }
+    const chatMigration = await client.query(
+      'SELECT version FROM schema_migrations WHERE version = 5',
+    );
+    if (!chatMigration.rowCount) {
+      await client.query(`CREATE TABLE chat_messages (
+        sequence bigserial UNIQUE NOT NULL,
+        id uuid PRIMARY KEY,
+        user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        side text NOT NULL CHECK (side IN ('client', 'server')),
+        text text NOT NULL CHECK (length(text) BETWEEN 1 AND 2000),
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX chat_messages_user_sequence ON chat_messages(user_id, sequence);
+      INSERT INTO schema_migrations(version) VALUES (5)`);
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

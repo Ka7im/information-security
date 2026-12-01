@@ -8,6 +8,7 @@ import {
   cipherPacketPayload,
 } from '../protocol/schemas.js';
 import { decryptPacket, encryptPacket } from '../chat/crypto.js';
+import { chatHistory, saveMessage } from '../chat/repository.js';
 import type { ChatPeer } from '@app/shared';
 import { findUserById } from '../users/repository.js';
 import { toProfile } from '../users/model.js';
@@ -52,6 +53,10 @@ export class AuthSession {
     this.incomingChat = undefined;
   }
 
+  votingUserId() {
+    return this.userId;
+  }
+
   async handle(type: string, payload: unknown) {
     switch (type) {
       case 'dh.init': {
@@ -75,6 +80,18 @@ export class AuthSession {
         emptyPayload.parse(payload);
         this.clear();
         return null;
+      case 'chat.history': {
+        emptyPayload.parse(payload);
+        if (!this.userId) throw new RequestError('UNAUTHORIZED', 'Войдите в систему.');
+        const key = this.dh.sessionKey();
+        if (!key)
+          throw new RequestError('DH_REQUIRED', 'Сначала завершите обмен сессионным ключом.');
+        const history = await chatHistory(this.pool, this.userId);
+        return history.map(({ text, ...message }) => ({
+          ...message,
+          packet: encryptPacket(text, key),
+        }));
+      }
       case 'chat.send': {
         if (!this.userId) throw new RequestError('UNAUTHORIZED', 'Войдите в систему.');
         const key = this.dh.sessionKey();
@@ -87,8 +104,9 @@ export class AuthSession {
             'INVALID_REQUEST',
             'Сообщение должно содержать от 1 до 2000 символов.',
           );
+        const id = await saveMessage(this.pool, this.userId, 'client', message);
         this.incomingChat = message;
-        return null;
+        return { id };
       }
       default:
         throw new RequestError('FORBIDDEN', 'Операция недоступна.');
@@ -214,15 +232,24 @@ export class AuthSession {
     return toProfile(row);
   }
 
-  chatPeer(clientId: string): ChatPeer | undefined {
+  chatPeer(_clientId: string): ChatPeer | undefined {
     if (!this.userId || !this.loginName || !this.dh.sessionKey()) return undefined;
-    return { clientId, login: this.loginName };
+    return { clientId: this.userId, login: this.loginName };
   }
 
   takeIncomingChat() {
     const message = this.incomingChat;
     this.incomingChat = undefined;
     return message;
+  }
+
+  async saveChatReply(text: string) {
+    if (!this.userId || !this.isConnected())
+      throw new RequestError('CLIENT_OFFLINE', 'Клиент отключился.');
+    const userId = this.userId;
+    const packet = this.encryptChatReply(text);
+    const id = await saveMessage(this.pool, userId, 'server', text);
+    return { id, packet };
   }
 
   encryptChatReply(text: string) {

@@ -3,6 +3,7 @@ export class Connection {
   socket?: WebSocket;
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
+  private queue: Promise<unknown> = Promise.resolve();
   private pending = new Map<
     string,
     {
@@ -29,7 +30,12 @@ export class Connection {
     ws.onmessage = (event) => {
       const message = JSON.parse(event.data) as ServerMessage;
       if ('type' in message) {
-        if (message.type === 'users.changed') this.changed();
+        if (
+          message.type === 'users.changed' ||
+          message.type === 'voting.changed' ||
+          message.type === 'chat.changed'
+        )
+          this.changed();
         else if (message.type === 'auth.log') this.logged(message.entry);
         this.event(message);
         return;
@@ -54,6 +60,20 @@ export class Connection {
     ws.onerror = () => ws.close();
   }
   request<K extends Operation>(
+    type: K,
+    payload: Operations[K]['input'],
+    id: string = crypto.randomUUID(),
+  ): Promise<Operations[K]['output']> {
+    const socket = this.socket;
+    const result = this.queue.then(() => {
+      if (socket !== this.socket || socket?.readyState !== WebSocket.OPEN)
+        throw new Error('Соединение изменилось. Повторите запрос.');
+      return this.performRequest(type, payload, id);
+    });
+    this.queue = result.catch(() => {});
+    return result;
+  }
+  private performRequest<K extends Operation>(
     type: K,
     payload: Operations[K]['input'],
     id: string = crypto.randomUUID(),

@@ -6,14 +6,20 @@ import { useConnection } from '@app/ui/connection';
 import { createClientProof } from '../crypto';
 import { decryptMessage, encryptMessage } from '../chat-crypto';
 export function useAuth() {
-  const { connection, connected, logs, appendLog, clearLogs } = useConnection(
+  const { connection, connected, revision, logs, appendLog, clearLogs } = useConnection(
     '/ws/client',
     (event) => {
       if (!('type' in event) || event.type !== 'chat.deliver' || !sessionKey) return;
+      const currentGeneration = generation.current;
       void decryptMessage(event.packet, sessionKey)
-        .then((text) =>
-          setMessages((current) => [...current, { id: crypto.randomUUID(), side: 'server', text }]),
-        )
+        .then((text) => {
+          if (generation.current !== currentGeneration) return;
+          setMessages((current) =>
+            current.some((message) => message.id === event.id)
+              ? current
+              : [...current, { id: event.id, side: 'server', text }],
+          );
+        })
         .catch(() => setError('Не удалось расшифровать сообщение от сервера.'));
     },
   );
@@ -104,6 +110,17 @@ export function useAuth() {
       if (!active()) return;
       if (result.keyHash !== keyHash) throw new Error('Ключи клиента и сервера не совпали.');
       setSessionKey(answer.K);
+      const history = await transport.request('chat.history', {});
+      const restored = await Promise.all(
+        history.map(async ({ packet, ...message }) => ({
+          ...message,
+          text: await decryptMessage(packet, answer.K),
+        })),
+      );
+      if (!active()) return;
+      setMessages((current) => [
+        ...new Map([...restored, ...current].map((message) => [message.id, message])).values(),
+      ]);
       setDhStatus('Подписи проверены. Ключи клиента и сервера совпадают.');
       log(10, `K клиента = A^b mod p = ${answer.K}; SHA-256(K) = ${keyHash}. Ключи совпадают.`);
     } catch (e) {
@@ -210,17 +227,16 @@ export function useAuth() {
   }
   async function sendMessage(text: string) {
     if (!sessionKey) throw new Error('Сессионный ключ ещё не создан.');
+    const currentGeneration = generation.current;
     const message = text.trim();
     if (!message) return;
     setBusy(true);
     setError('');
     try {
       const encrypted = await encryptMessage(message, sessionKey);
-      await connection.current!.request('chat.send', encrypted);
-      setMessages((current) => [
-        ...current,
-        { id: crypto.randomUUID(), side: 'client', text: message },
-      ]);
+      const result = await connection.current!.request('chat.send', encrypted);
+      if (generation.current !== currentGeneration) return;
+      setMessages((current) => [...current, { id: result.id, side: 'client', text: message }]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -228,6 +244,8 @@ export function useAuth() {
     }
   }
   return {
+    connection,
+    revision,
     exchange,
     sessionKey,
     dhStatus,
