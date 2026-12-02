@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   makeBallot,
+  type AuthLog,
   MAX_VOTERS,
   verifyVoting,
   type Profile,
@@ -17,6 +18,7 @@ const stages: Record<VotingState, string> = {
   tallied: 'Результаты опубликованы',
 };
 interface Props {
+  appendLog: (entry: AuthLog) => void;
   connection: RefObject<Connection | null>;
   connected: boolean;
   revision: number;
@@ -25,6 +27,7 @@ interface Props {
   busy?: boolean;
 }
 export function Voting({
+  appendLog,
   connection,
   connected,
   revision,
@@ -39,6 +42,32 @@ export function Voting({
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const log = useCallback(
+    (step: number, message: string, electionId: string) => {
+      appendLog({
+        id: crypto.randomUUID(),
+        attemptId: electionId,
+        time: new Date().toISOString(),
+        side: admin ? 'server' : 'client',
+        category: 'voting',
+        step,
+        message: `Голосование ${electionId}: ${message}`,
+      });
+    },
+    [appendLog, admin],
+  );
+  const observed = useRef('');
+  useEffect(() => {
+    if (!detail) return;
+    const state = `${detail.id}:${detail.state}`;
+    if (observed.current === state) return;
+    observed.current = state;
+    log(
+      2,
+      `Получены данные «${detail.title}». Этап: ${stages[detail.state]}. Принято ${detail.count} / ${MAX_VOTERS}.`,
+      detail.id,
+    );
+  }, [detail, log]);
   useEffect(() => {
     if (!connected) {
       setDetail(undefined);
@@ -181,6 +210,7 @@ export function Voting({
               voting={detail}
               profile={profile}
               transport={connection.current!}
+              log={log}
               disabled={disabled}
               onAccepted={() => setRefresh((n) => n + 1)}
             />
@@ -215,7 +245,7 @@ export function Voting({
               )}
             </details>
           )}
-          {detail.result && <Verification voting={detail} />}
+          {detail.result && <Verification voting={detail} log={log} />}
         </>
       )}
     </section>
@@ -223,12 +253,14 @@ export function Voting({
 }
 
 function BallotForm({
+  log,
   voting,
   profile,
   transport,
   disabled,
   onAccepted,
 }: {
+  log: (step: number, message: string, electionId: string) => void;
   voting: VotingDetail;
   profile: Profile;
   transport: Connection;
@@ -261,20 +293,46 @@ function BallotForm({
     try {
       let f = receipt;
       if (!f) {
+        log(
+          3,
+          'Подготовка бюллетеня: генерация 128-битного q и проверка Миллера — Рабина (64 раунда).',
+          voting.id,
+        );
         const ballot = await makeBallot(choice, voting.key);
         if (!alive.current) return;
         setLocal(ballot);
+        log(
+          3,
+          `Локальные вычисления: b = ${ballot.b}; q = ${ballot.q}; t = b × q = ${ballot.t}; f = t^e mod m = ${ballot.f}.`,
+          voting.id,
+        );
         f = ballot.f;
         // Persist before sending so a lost response never causes a new ballot.
         localStorage.setItem(storageKey, f);
         setReceipt(f);
+        log(4, 'Квитанция f сохранена в localStorage до отправки.', voting.id);
       }
+      log(
+        4,
+        `${receipt ? 'Повторная отправка того же' : 'Отправка'} бюллетеня: f = ${f}.`,
+        voting.id,
+      );
       const response = await transport.request('voting.cast', { electionId: voting.id, f });
       if (!alive.current) return;
       setAccepted(response.f === f);
+      log(
+        4,
+        response.f === f
+          ? 'Сервер подтвердил приём: полученный f совпадает с квитанцией.'
+          : 'Ошибка подтверждения: полученный f не совпадает с квитанцией.',
+        voting.id,
+      );
       onAccepted();
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (alive.current) {
+        setError((e as Error).message);
+        log(4, `Ошибка подготовки или отправки: ${(e as Error).message}`, voting.id);
+      }
     } finally {
       if (alive.current) setWorking(false);
     }
@@ -282,6 +340,20 @@ function BallotForm({
   const savedReceipt = receipt || voting.ownBallot || '';
   const already = accepted || !!voting.ownBallot;
   const published = voting.ballots?.find((b) => b.login === profile.login);
+  const checkedReceipt = useRef('');
+  useEffect(() => {
+    if (!voting.ballots || !savedReceipt) return;
+    const signature = `${savedReceipt}:${published?.f ?? ''}`;
+    if (checkedReceipt.current === signature) return;
+    checkedReceipt.current = signature;
+    log(
+      5,
+      published?.f === savedReceipt
+        ? 'Проверка квитанции: мой бюллетень присутствует в реестре и совпадает.'
+        : 'Проверка квитанции: бюллетень отсутствует или не совпадает!',
+      voting.id,
+    );
+  }, [voting.ballots, voting.id, savedReceipt, published?.f, log]);
   return (
     <div className="voting-ballot">
       {already ? (
@@ -353,7 +425,13 @@ function BallotForm({
   );
 }
 
-function Verification({ voting }: { voting: VotingDetail }) {
+function Verification({
+  voting,
+  log,
+}: {
+  voting: VotingDetail;
+  log: (step: number, message: string, electionId: string) => void;
+}) {
   const [check, setCheck] = useState<ReturnType<typeof verifyVoting>>();
   useEffect(() => setCheck(undefined), [voting]);
   const result = voting.result!;
@@ -367,7 +445,27 @@ function Verification({ voting }: { voting: VotingDetail }) {
         <summary>Контрольное число R</summary>
         <p>{result.R}</p>
       </details>
-      <button onClick={() => setCheck(verifyVoting(voting))}>Независимо проверить подсчёт</button>
+      <button
+        onClick={() => {
+          const verification = verifyVoting(voting);
+          setCheck(verification);
+          log(
+            7,
+            `Независимая проверка: ${verification.valid ? 'пройдена' : 'обнаружено несоответствие'}. За ${result.r}, против ${result.p}, воздержались ${result.u}; R = ${result.R}.`,
+            voting.id,
+          );
+          if (verification.Q !== undefined)
+            log(
+              7,
+              `Q = 2^r × 3^p × R = ${verification.Q}; F = ∏f mod m = ${verification.F}; Q^e mod m = ${verification.encrypted}.`,
+              voting.id,
+            );
+          for (const item of verification.checks)
+            log(7, `${item.ok ? '✓' : '✗'} ${item.label}`, voting.id);
+        }}
+      >
+        Независимо проверить подсчёт
+      </button>
       {check && (
         <div role="status">
           <h4>{check.valid ? 'Проверка пройдена' : 'Обнаружено несоответствие'}</h4>

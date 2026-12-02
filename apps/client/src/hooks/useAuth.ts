@@ -245,6 +245,7 @@ export function useAuth() {
   }
   return {
     connection,
+    appendLog,
     revision,
     exchange,
     sessionKey,

@@ -5,7 +5,8 @@ export function useUserManagement() {
   const [messages, setMessages] = useState<
     { peer: ChatPeer; side: 'client' | 'server'; text: string; id: string }[]
   >([]);
-  const { connection, connected, revision, logs, clearLogs } = useConnection('/ws/admin');
+  const { connection, connected, revision, logs, appendLog, clearLogs } =
+    useConnection('/ws/admin');
   const [users, setUsers] = useState<User[]>([]);
   const [rsa, setRsa] = useState<RsaParameters>();
   const [login, setLogin] = useState('');
@@ -81,6 +82,7 @@ export function useUserManagement() {
   }
   return {
     connection,
+    appendLog,
     revision,
     connected,
     logs,

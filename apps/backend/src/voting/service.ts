@@ -40,6 +40,7 @@ export async function handleVoting(
   payload: unknown,
   admin: boolean,
   userId?: string,
+  log: (step: number, message: string) => void = () => {},
 ): Promise<unknown> {
   if (type === 'voting.list') {
     emptyPayload.parse(payload);
@@ -89,6 +90,10 @@ export async function handleVoting(
       key.e,
       key.d,
     ]);
+    log(
+      1,
+      `Голосование ${id}: «${title}» создано. RSA-2048, e = ${key.e}, m = ${key.n}. Этап: подготовка.`,
+    );
     return { id };
   }
   if (!['voting.cast', 'voting.open', 'voting.close', 'voting.tally'].includes(type))
@@ -96,6 +101,7 @@ export async function handleVoting(
   const cast = type === 'voting.cast' ? castPayload.parse(payload) : undefined;
   const input = cast ?? electionPayload.parse(payload);
   const client = await pool.connect();
+  const entries: { step: number; message: string }[] = [];
   try {
     await client.query('BEGIN');
     const { rows } = await client.query<Election>(
@@ -115,6 +121,10 @@ export async function handleVoting(
       if (previous.rows[0]) {
         if (previous.rows[0].f !== cast.f)
           return fail('ALREADY_VOTED', 'Ваш голос уже принят. Изменить его нельзя.');
+        entries.push({
+          step: 4,
+          message: `Повторная отправка пользователя ${userId}: прежний f подтверждён без добавления голоса.`,
+        });
       } else {
         if (row.state !== 'open') return fail('VOTING_CLOSED', 'Приём голосов не открыт.');
         const count = await client.query<{ count: number }>(
@@ -128,6 +138,10 @@ export async function handleVoting(
           [row.id, userId, cast.f],
         );
         if (!inserted.rowCount) return fail('UNAUTHORIZED', 'Учётная запись не найдена.');
+        entries.push({
+          step: 4,
+          message: `Бюллетень пользователя ${userId} принят: f = ${cast.f}. Принято ${count.rows[0].count + 1} / ${MAX_VOTERS}.`,
+        });
       }
       response = { f: cast.f };
     } else if (type === 'voting.tally') {
@@ -142,7 +156,8 @@ export async function handleVoting(
         ).rows;
         let result: VotingResult;
         try {
-          const Q = modPow(ballotProduct(ballots, BigInt(row.n)), BigInt(row.d!), BigInt(row.n));
+          const F = ballotProduct(ballots, BigInt(row.n));
+          const Q = modPow(F, BigInt(row.d!), BigInt(row.n));
           result = countVotes(Q, ballots.length);
           if (
             !verifyVoting({
@@ -154,6 +169,14 @@ export async function handleVoting(
             }).valid
           )
             throw new Error('Проверка агрегата не пройдена.');
+          entries.push({
+            step: 6,
+            message: `Агрегат ${ballots.length} бюллетеней: F = ∏f mod m = ${F}; Q = F^d mod m = ${Q}.`,
+          });
+          entries.push({
+            step: 6,
+            message: `Подсчёт проверен: за ${result.r}, против ${result.p}, воздержались ${result.u}; R = ${result.R}. Результаты опубликованы.`,
+          });
         } catch {
           return fail('INVALID_AGGREGATE', 'Подсчёт невозможен: агрегат бюллетеней некорректен.');
         }
@@ -161,15 +184,27 @@ export async function handleVoting(
           row.id,
           JSON.stringify(result),
         ]);
-      }
+      } else
+        entries.push({
+          step: 6,
+          message: 'Результаты уже опубликованы. Повторный подсчёт не изменил их.',
+        });
     } else {
       const expected = type === 'voting.open' ? 'draft' : 'open';
       const next = type === 'voting.open' ? 'open' : 'closed';
       if (row.state !== expected)
         return fail('INVALID_STATE', 'Этот переход между этапами недоступен.');
       await client.query('UPDATE elections SET state=$2 WHERE id=$1', [row.id, next]);
+      entries.push({
+        step: next === 'open' ? 2 : 5,
+        message:
+          next === 'open'
+            ? 'Приём голосов открыт.'
+            : 'Приём голосов закрыт. Реестр «логин — f» опубликован.',
+      });
     }
     await client.query('COMMIT');
+    for (const entry of entries) log(entry.step, `Голосование ${row.id}: ${entry.message}`);
     return response;
   } catch (error) {
     await client.query('ROLLBACK');

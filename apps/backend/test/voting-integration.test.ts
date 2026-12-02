@@ -9,6 +9,7 @@ import { WebSocket } from 'ws';
 import {
   makeBallot,
   verifyVoting,
+  type AuthLog,
   type Operation,
   type Operations,
   type VotingDetail,
@@ -33,6 +34,7 @@ test(
     let app = createApplication(db, ['http://localhost:5173'], Date.now, undefined, false);
     const sockets: WebSocket[] = [];
     const events: unknown[] = [];
+    const votingLogs = new Map<WebSocket, AuthLog[]>();
     let port = 0;
     async function start() {
       app.http.listen(0, '127.0.0.1');
@@ -44,6 +46,12 @@ test(
         origin: 'http://localhost:5173',
       });
       sockets.push(ws);
+      votingLogs.set(ws, []);
+      ws.on('message', (raw) => {
+        const event = JSON.parse(raw.toString());
+        if (event.type === 'auth.log' && event.entry.category === 'voting')
+          votingLogs.get(ws)!.push(event.entry);
+      });
       ws.on('message', (raw) => events.push(JSON.parse(raw.toString())));
       await once(ws, 'open');
       return ws;
@@ -187,6 +195,29 @@ test(
         .rows[0].d;
       assert.ok(!JSON.stringify(events).includes(secret));
       assert.ok(!JSON.stringify(events).includes(ballot.q));
+      const adminLogs = votingLogs.get(admin)!;
+      assert.equal(new Set(adminLogs.map((entry) => entry.id)).size, adminLogs.length);
+      for (const fragment of [
+        'RSA-2048',
+        'Приём голосов открыт',
+        'Бюллетень пользователя',
+        'Повторная отправка',
+        'Приём голосов закрыт',
+        'F = ∏f mod m',
+        'Результаты опубликованы',
+        'ALREADY_VOTED',
+        'VOTING_FULL',
+      ])
+        assert.ok(
+          adminLogs.some((entry) => entry.message.includes(fragment)),
+          fragment,
+        );
+      const voterLogs = votingLogs.get(voter)!;
+      assert.ok(voterLogs.some((entry) => entry.message.includes(ballot.f)));
+      assert.ok(voterLogs.some((entry) => entry.message.includes('VOTING_CLOSED')));
+      assert.ok(!voterLogs.some((entry) => entry.message.includes(ballots[0].f)));
+      assert.ok(!votingLogs.get(publicWs)!.some((entry) => entry.message.includes(ballot.f)));
+      assert.ok(adminLogs.every((entry) => entry.attemptId && entry.side === 'server'));
       assert.ok(events.some((e) => (e as { type?: string }).type === 'voting.changed'));
       await rejects(request(publicWs, 'chat.history', {}), 'UNAUTHORIZED');
       await rejects(request(voter, 'chat.adminHistory', {}), 'FORBIDDEN');

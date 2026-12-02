@@ -28,6 +28,7 @@ export default function App() {
       <ServerChat messages={management.messages} disabled={!connected} onReply={management.reply} />
       <Voting
         connection={management.connection}
+        appendLog={management.appendLog}
         connected={connected}
         revision={management.revision}
         admin

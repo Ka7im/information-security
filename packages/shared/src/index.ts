@@ -27,6 +27,7 @@ export interface Challenge {
   expiresAt: string;
 }
 export interface AuthLog {
+  category?: 'voting';
   id: string;
   attemptId: string;
   time: string;

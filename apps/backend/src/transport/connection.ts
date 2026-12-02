@@ -66,6 +66,7 @@ export function attachConnection({
     let id = '';
     let ownsBusy = false;
     let authRequest = false;
+    let votingJournal: ReturnType<typeof createAuthJournal> | undefined;
     try {
       const request = parseRequest(raw.toString());
       id = request.id;
@@ -77,12 +78,22 @@ export function attachConnection({
       if (request.type === 'auth.challenge') journal.startAttempt(id);
       let data: unknown;
       if (request.type.startsWith('voting.')) {
+        if (!['voting.list', 'voting.get'].includes(request.type)) {
+          votingJournal = createAuthJournal(now, (clientEntry, serverEntry) => {
+            if (!admin)
+              send(socket, { type: 'auth.log', entry: { ...clientEntry, category: 'voting' } });
+            broadcastToAdmins({ type: 'auth.log', entry: { ...serverEntry, category: 'voting' } });
+          });
+          votingJournal.startAttempt(id);
+          votingJournal.log(1, `Запрос ${request.type}: начата обработка.`);
+        }
         data = await handleVoting(
           pool,
           request.type,
           request.payload,
           admin,
           session instanceof AuthSession ? session.votingUserId() : undefined,
+          votingJournal?.log,
         );
       } else if (admin && request.type === 'chat.adminHistory') {
         emptyPayload.parse(request.payload);
@@ -127,6 +138,7 @@ export function attachConnection({
       if (admin && request.type === 'users.create') broadcastToAdmins({ type: 'users.changed' });
     } catch (error) {
       const responseError = toResponseError(error);
+      votingJournal?.log(0, `Голосование: ошибка ${responseError.code}: ${responseError.message}`);
       if (authRequest) journal.log(6, `Ошибка ${responseError.code}: ${responseError.message}`);
       send(socket, { id, ok: false, error: responseError });
     } finally {

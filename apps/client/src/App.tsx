@@ -56,6 +56,7 @@ export default function App() {
       <Voting
         key={profile?.id ?? 'public'}
         connection={auth.connection}
+        appendLog={auth.appendLog}
         connected={connected}
         revision={auth.revision}
         profile={profile}
